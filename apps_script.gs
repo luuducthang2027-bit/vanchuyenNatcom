@@ -9,8 +9,8 @@
  *     Who has access: Anyone -> Deploy -> authorize.)
  * 4. The /exec URL stays the same when you only publish a "New version" of the same deployment.
  *
- * ACCESS CODE (required): Project Settings -> Script properties -> add KEY = your access code (12+ characters).
- *   Without KEY nobody can read or write trips. Never write the code in this file (the repo is public).
+ * ACCESS: people signed in on AssetHome with the right "Thanh toán vận chuyển". Optional second way:
+ *   Project Settings -> Script properties -> KEY = access code (12+ characters). Never write it in this file (public repo).
  *
  * Sheets used (created automatically):
  *   Trips   - every trip (one row per trip) = data of CONTROL sheet "2026 DETAIL"
@@ -59,8 +59,8 @@ function save_(rows) {
   rows.forEach(r => { months[r.year + '|' + r.month] = 1; });
   const kept = readTrips_().filter(r => !months[r.year + '|' + r.month]);
   const all = kept.concat(rows).sort((a, b) => a.dateSerial - b.dateSerial);
-  const sh = sheet_(TRIPS);
-  sh.clearContents();
+  if (!rows.length) throw new Error('No trips to save');
+  const sh = sheet_(TRIPS), old = sh.getLastRow(); // write first, clear only the leftover rows at the end
   const data = [HEAD].concat(all.map(r => COLS.map(c => {
     if (c === 'date') return fmtDate_(r.dateSerial);
     if (c === 'kmParts') return JSON.stringify(r.kmParts || []);
@@ -68,6 +68,8 @@ function save_(rows) {
     return x === null || x === undefined ? '' : safe_(x);
   })));
   sh.getRange(1, 1, data.length, HEAD.length).setValues(data);
+  SpreadsheetApp.flush();
+  if (old > data.length) sh.getRange(data.length + 1, 1, old - data.length, HEAD.length).clearContent();
   sh.getRange(1, 1, 1, HEAD.length).setFontWeight('bold').setBackground('#1F3864').setFontColor('#ffffff');
   sh.setFrozenRows(1);
   // monthly summary
@@ -93,7 +95,7 @@ function save_(rows) {
 // Kiểm tra mã truy cập; sai quá 20 lần trong 15 phút thì tạm khóa
 function needKey_(k) {
   const want = PropertiesService.getScriptProperties().getProperty('KEY');
-  if (!want || want.length < 12) throw new Error('KEY is not set in Script properties (12+ characters)');
+  if (!want || want.length < 12 || !k) return false; // no KEY set: only AssetHome users can read or write
   const c = CacheService.getScriptCache(), n = Number(c.get('fail') || 0);
   if (n >= 20) throw new Error('Too many wrong codes, try again in 15 minutes');
   if (String(k || '') === want) return true;
@@ -115,10 +117,32 @@ function doPost(e) {
     lock.waitLock(20000);
     const b = JSON.parse(e.postData.contents);
     if (b.action === 'ping') return out_({ ok: true, name: 'Transport API' });
-    if (!needKey_(b.key)) return out_({ ok: false, error: 'KEY' });
+    if (!qlts_(b.tk, 'vanchuyen') && !needKey_(b.key)) return out_({ ok: false, error: 'LOGIN' });
     if (b.action === 'load') return out_({ ok: true, rows: readTrips_() });
     if (b.action === 'save') return out_(Object.assign({ ok: true }, save_(b.rows || [])));
     return out_({ ok: false, error: 'Unknown action' });
   } catch (err) { return out_({ ok: false, error: String(err) }); }
   finally { try { lock.releaseLock(); } catch (x) { } }
+}
+
+/* ===== Kiểm tra phiên đăng nhập trang chủ AssetHome (24/12/2026) =====
+   Tool chỉ trả dữ liệu cho người đã đăng nhập trang chủ và được cấp quyền tool này.
+   Đọc thẳng Google Sheet "Home Web" (cùng tài khoản chủ), không cần khóa bí mật trong mã. */
+var QLTS_HOME = '1pU9gkyYcVsawNL8U0Ck2kvjwCp6wwWr9C7cMMxWSodM';
+function qlts_(token, app) {
+  token = String(token || '');
+  if (token.length < 40 || token.length > 120) return null;
+  var c = CacheService.getScriptCache(), k = 'ql_' + token, raw = c.get(k), u = null;
+  if (raw) u = JSON.parse(raw);
+  else {
+    var ss = SpreadsheetApp.openById(QLTS_HOME), s = ss.getSheetByName('Sessions').getDataRange().getValues(), name = '';
+    for (var i = 1; i < s.length; i++) if (s[i][0] === token && new Date(s[i][3]) > new Date()) { name = String(s[i][1]).toLowerCase(); break; }
+    if (!name) return null;
+    ss.getSheetByName('Users').getDataRange().getValues().slice(1).forEach(function (r) {
+      if (String(r[0]).toLowerCase() === name && !(r[7] === false || String(r[7]).toUpperCase() === 'FALSE')) u = { user: name, name: String(r[3] || name), role: String(r[4]), apps: String(r[5] || ''), canImport: r[6] === true || String(r[6]).toUpperCase() === 'TRUE' };
+    });
+    if (!u) return null;
+    c.put(k, JSON.stringify(u), 300);
+  }
+  return u.role === 'admin' || u.apps === '*' || u.apps.split(',').indexOf(app) >= 0 ? u : null;
 }
