@@ -9,6 +9,9 @@
  *     Who has access: Anyone -> Deploy -> authorize.)
  * 4. The /exec URL stays the same when you only publish a "New version" of the same deployment.
  *
+ * ACCESS CODE (required): Project Settings -> Script properties -> add KEY = your access code (12+ characters).
+ *   Without KEY nobody can read or write trips. Never write the code in this file (the repo is public).
+ *
  * Sheets used (created automatically):
  *   Trips   - every trip (one row per trip) = data of CONTROL sheet "2026 DETAIL"
  *   Monthly - one summary row per month (trips, total, cash, check)
@@ -87,11 +90,21 @@ function save_(rows) {
   return { saved: rows.length, total: all.length, months: Object.keys(months).length };
 }
 
+// Kiểm tra mã truy cập; sai quá 20 lần trong 15 phút thì tạm khóa
+function needKey_(k) {
+  const want = PropertiesService.getScriptProperties().getProperty('KEY');
+  if (!want || want.length < 12) throw new Error('KEY is not set in Script properties (12+ characters)');
+  const c = CacheService.getScriptCache(), n = Number(c.get('fail') || 0);
+  if (n >= 20) throw new Error('Too many wrong codes, try again in 15 minutes');
+  if (String(k || '') === want) return true;
+  c.put('fail', String(n + 1), 900);
+  return false;
+}
+
 function doGet(e) {
   try {
     const a = (e && e.parameter && e.parameter.action) || 'ping';
-    if (a === 'ping') return out_({ ok: true, name: ss_().getName() });
-    if (a === 'load') return out_({ ok: true, rows: readTrips_() });
+    if (a === 'ping') return out_({ ok: true, name: 'Transport API' });
     return out_({ ok: false, error: 'Unknown action' });
   } catch (err) { return out_({ ok: false, error: String(err) }); }
 }
@@ -101,6 +114,9 @@ function doPost(e) {
   try {
     lock.waitLock(20000);
     const b = JSON.parse(e.postData.contents);
+    if (b.action === 'ping') return out_({ ok: true, name: 'Transport API' });
+    if (!needKey_(b.key)) return out_({ ok: false, error: 'KEY' });
+    if (b.action === 'load') return out_({ ok: true, rows: readTrips_() });
     if (b.action === 'save') return out_(Object.assign({ ok: true }, save_(b.rows || [])));
     return out_({ ok: false, error: 'Unknown action' });
   } catch (err) { return out_({ ok: false, error: String(err) }); }

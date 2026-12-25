@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>Monthly Partner Transport Statement Tool</title>
 <style>
 :root{--navy:#1F3864;--bg:#f4f6fa;--ok:#2e7d32;--bad:#c00000}
@@ -22,19 +22,21 @@ table.rec{border-collapse:collapse;font-size:14px;margin-bottom:12px}table.rec t
 #warns div{padding:2px 0}.hide{display:none}.small{font-size:12.5px;color:#666}
 .dl{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}.dl a{display:inline-block;text-decoration:none;color:#fff;background:var(--navy);padding:12px 20px;border-radius:8px;font-size:15px}
 .dl a.w{background:#2b579a}.dl a.x{background:#217346}
+@media(max-width:600px){header{padding:14px 16px}.card{padding:16px 14px}#drop{padding:18px 10px;overflow-wrap:anywhere}button{padding:12px 14px;max-width:100%}.row>div,#docno{width:100%!important}select,input[type=date],input[type=text],input[type=password]{font-size:16px!important;max-width:100%}.dl a{overflow-wrap:anywhere}}
 </style></head><body>
 <header><h1>Monthly Partner Transport Statement Tool</h1><p>CONTROL TRANSPORT (sheet 2026 DETAIL) &rarr; Excel Statement + Word Statement. Runs in your browser; files are never uploaded. Trip data is saved to the Google Sheet "Transport2026" only if you choose so.</p></header>
 <main>
-<div class="card"><div class="step"><div class="num">1</div><div style="flex:1"><h2>Load trip data</h2>
+<div class="card"><div class="step"><div class="num">1</div><div style="flex:1;min-width:0"><h2>Load trip data</h2>
 <div id="drop"><b>Drop the CONTROL file here</b> or click to choose<br><span class="small">Excel file with sheet "2026 DETAIL" (e.g. CONTROL_TRANSPORT_FROM_JULY_2026.xlsx)</span><input id="file" type="file" accept=".xlsx" class="hide"></div>
+<div style="margin-top:10px"><label for="akey">Access code for the Google Sheet</label><input id="akey" type="password" autocomplete="off" style="padding:8px 10px;font-size:15px;border:1px solid #b9c2d6;border-radius:6px;width:260px;max-width:100%"></div>
 <div style="margin-top:10px"><button id="loadsheet" class="alt">Or load saved data from Google Sheet "Transport2026"</button></div>
 <div id="fname" class="small" style="margin-top:8px"></div></div></div></div>
-<div class="card"><div class="step"><div class="num">2</div><div style="flex:1"><h2>Choose month and issue date</h2>
-<div class="row"><div><label>Report month</label><select id="month" disabled><option>- load data first -</option></select></div>
-<div><label>Issue date (printed on the Word file)</label><input id="issue" type="date"></div>
-<div><label>Document No (optional)</label><input id="docno" type="text" placeholder="2026_xxxxxx/AP-ASS_DEPT" style="padding:8px 10px;font-size:15px;border:1px solid #b9c2d6;border-radius:6px;width:260px"></div></div>
+<div class="card"><div class="step"><div class="num">2</div><div style="flex:1;min-width:0"><h2>Choose month and issue date</h2>
+<div class="row"><div><label for="month">Report month</label><select id="month" disabled><option>- load data first -</option></select></div>
+<div><label for="issue">Issue date (printed on the Word file)</label><input id="issue" type="date"></div>
+<div><label for="docno">Document No (optional)</label><input id="docno" type="text" placeholder="2026_xxxxxx/AP-ASS_DEPT" style="padding:8px 10px;font-size:15px;border:1px solid #b9c2d6;border-radius:6px;width:260px"></div></div>
 <div style="margin-top:12px"><label style="display:inline-flex;gap:8px;align-items:center"><input id="autosave" type="checkbox" checked> Save the trip data to Google Sheet when generating (data imported from a file only)</label></div></div></div></div>
-<div class="card"><div class="step"><div class="num">3</div><div style="flex:1"><h2>Generate report</h2>
+<div class="card"><div class="step"><div class="num">3</div><div style="flex:1;min-width:0"><h2>Generate report</h2>
 <button id="go" disabled>Generate Excel + Word</button><span id="busy" class="small" style="margin-left:12px"></span></div></div></div>
 <div id="result" class="card hide"><div id="status"></div><table class="rec" id="rec"></table>
 <div id="warnbox" class="hide"><b>Please review in the CONTROL file:</b><div id="warns"></div></div>
@@ -818,16 +820,22 @@ const T = window.StatementTool, $ = id => document.getElementById(id);
 let rows = null, fromSheet = false;
 const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+try { $('akey').value = sessionStorage.getItem('transport_key') || ''; } catch (e) { }
 $('sheeturl').value = lsGet('transport_sheet_url') || SHEET_URL_DEFAULT;
 $('sheeturl').onchange = () => lsSet('transport_sheet_url', $('sheeturl').value.trim());
 const sheetUrl = () => $('sheeturl').value.trim() || SHEET_URL_DEFAULT;
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 async function sheetCall(opts) {
-  const r = opts.body === undefined ? await fetch(sheetUrl() + '?action=' + opts.action) :
-    await fetch(sheetUrl(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(opts.body) });
+  const key = $('akey').value.trim();
+  const r = opts.get ? await fetch(sheetUrl() + '?action=' + opts.action) :
+    await fetch(sheetUrl(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ key }, opts.body || { action: opts.action })) });
   const t = await r.text(); let j;
   try { j = JSON.parse(t); } catch (e) { throw new Error('The Google Sheet script did not answer correctly (is it deployed with doGet/doPost and access "Anyone"?)'); }
+  // Apps Script cũ chưa có đọc qua POST: đọc lại bằng GET cho tới khi triển khai bản mới
+  if (!j.ok && j.error === 'Unknown action' && !opts.body && !opts.get) return sheetCall({ action: opts.action, get: true });
+  if (!j.ok && j.error === 'KEY') { $('akey').focus(); throw new Error('Wrong or missing access code. Enter it in step 1 and try again.'); }
   if (!j.ok) throw new Error(j.error || 'Google Sheet error');
+  try { sessionStorage.setItem('transport_key', key); } catch (e) { }
   return j;
 }
 $('ping').onclick = async () => { $('pingres').textContent = 'Testing ...'; try { const j = await sheetCall({ action: 'ping' }); $('pingres').innerHTML = '<span style="color:#2e7d32">Connected: ' + esc(j.name) + '</span>'; } catch (e) { $('pingres').innerHTML = '<span style="color:#c00000">' + esc(e.message) + '</span>'; } };
