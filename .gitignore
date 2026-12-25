@@ -1,0 +1,16 @@
+# Không đưa lên GitHub: đăng nhập clasp, khóa bí mật, file dữ liệu
+.clasp.json
+.clasprc.json
+.env
+.env.*
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
+*.xls
+*.xlsx
+*.csv
+~$*
+node_modules/
+.DS_Store
+Thumbs.db
